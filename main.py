@@ -9,6 +9,7 @@ HTTP health endpoint so it can run as a Render web service.
 import json
 import logging
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -33,6 +34,8 @@ LINKS = {
     "aichat": "https://ai-open-chat.onrender.com",
 }
 
+YTDLP = os.environ.get("YTDLP_BASE", "https://musllim-ytdlp.onrender.com/")
+
 TOPONE_STATUS = (
     "شغال على يوتيوب 1080p و TikTok و Instagram و Facebook و X "
     "و Vimeo و Dailymotion و SoundCloud."
@@ -48,7 +51,7 @@ PENDING = {}
 MAIN_MENU = {
     "inline_keyboard": [
         [{"text": "ABAT", "callback_data": "abat"},
-         {"text": "Musllim Top One", "callback_data": "topone"}],
+         {"text": "Download", "callback_data": "topone"}],
         [{"text": "Domino", "callback_data": "domino"},
          {"text": "AI Chat", "callback_data": "aichat"}],
         [{"text": "Instinct", "url": "https://t.me/instinct_telegram_bot"}],
@@ -346,6 +349,92 @@ def check_site(url, timeout=8):
 
 # ---------------------------------------------------------------- handlers
 
+TOPONE_KEYBOARD = {
+    "inline_keyboard": [
+        [{"text": "⬇️ تحميل من لينك", "callback_data": "topone:download"}],
+        [{"text": "افتح Musllim Top One", "url": LINKS["topone"]}],
+        BACK_ROW,
+    ]
+}
+
+URL_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
+
+
+def looks_like_url(text):
+    return bool(URL_RE.match((text or "").strip()))
+
+
+def pick_formats(formats):
+    items = [f for f in (formats or []) if f.get("url")]
+    videos = [f for f in items if f.get("vcodec") and f.get("vcodec") != "none"]
+    audios = [
+        f
+        for f in items
+        if (not f.get("vcodec") or f.get("vcodec") == "none")
+        and f.get("acodec")
+        and f.get("acodec") != "none"
+    ]
+    videos.sort(key=lambda f: int(f.get("height") or 0), reverse=True)
+    under = [v for v in videos if int(v.get("height") or 0) <= 720]
+    return {"video": (under or videos or [None])[0], "audio": (audios or [None])[0]}
+
+
+def resolve_link(url):
+    try:
+        r = requests.post(
+            f"{YTDLP}resolve",
+            json={"url": url},
+            headers={"Accept": "application/json"},
+            timeout=12,
+        )
+        if r.status_code >= 400:
+            return None
+        data = r.json()
+        if not isinstance(data, dict) or not data.get("formats"):
+            return None
+        picked = pick_formats(data["formats"])
+        picked["title"] = data.get("title") or ""
+        return picked
+    except requests.RequestException:
+        return None
+
+
+def handle_download(chat_id, url):
+    api("sendMessage", {"chat_id": chat_id, "text": "جاري التحضير… ⏳"})
+    found = resolve_link(url)
+    if not found or (not found.get("video") and not found.get("audio")):
+        return api(
+            "sendMessage",
+            {
+                "chat_id": chat_id,
+                "text": "السيرفر مش راضي يجيب اللينك ده دلوقتي.\nجرّب تفتحه من موقع Musllim Top One:",
+                "reply_markup": {
+                    "inline_keyboard": [
+                        [{"text": "افتح Musllim Top One", "url": LINKS["topone"]}],
+                        [{"text": "🔁 جرّب لينك تاني", "callback_data": "topone:download"}],
+                        BACK_ROW,
+                    ]
+                },
+            },
+        )
+    rows = []
+    video = found.get("video")
+    audio = found.get("audio")
+    if video:
+        label = f"🎬 فيديو ({video['height']}p)" if video.get("height") else "🎬 فيديو"
+        rows.append([{"text": label, "url": video["url"]}])
+    if audio:
+        rows.append([{"text": "🎵 صوت", "url": audio["url"]}])
+    rows.append([{"text": "🔁 لينك تاني", "callback_data": "topone:download"}])
+    rows.append(BACK_ROW)
+    title = (found.get("title") or "").strip()
+    text = (title + "\n" if title else "") + "تحميل جاهز 👇"
+    return api(
+        "sendMessage",
+        {"chat_id": chat_id, "text": text, "reply_markup": {"inline_keyboard": rows}},
+    )
+
+
 def handle_message(msg):
     chat_id = msg["chat"]["id"]
     user_id = msg["from"]["id"]
@@ -353,6 +442,8 @@ def handle_message(msg):
 
     if text.startswith("/start") or text.startswith("/menu"):
         return send_main_menu(chat_id)
+    if looks_like_url(text):
+        return handle_download(chat_id, text)
     if text.startswith("/stop"):
         return stop_quiz(chat_id, user_id)
     if text.startswith("/abat"):
@@ -381,16 +472,19 @@ def handle_callback(cb):
         return show(chat_id, score_text(user_id), QUIZ_CONTROLS, message_id)
     if data == "abat:stop":
         return stop_quiz(chat_id, user_id)
-    if data == "topone":
-        keyboard = {
-            "inline_keyboard": [
-                [{"text": "افتح Musllim Top One", "url": LINKS["topone"]}],
-                BACK_ROW,
-            ]
-        }
+    if data == "topone:download":
         return show(
             chat_id,
-            "🎮 Musllim Top One\n"
+            "⬇️ ابعت اللينك اللي عايز تنزله (يوتيوب، تيك توك، إنستجرام…).\n"
+            "هحاول أرجّعلك لينك التحميل المباشر على طول.",
+            {"inline_keyboard": [BACK_ROW]},
+            message_id,
+        )
+    if data == "topone":
+        keyboard = TOPONE_KEYBOARD
+        return show(
+            chat_id,
+            "⬇️ Download — Musllim Top One\n"
             f"{LINKS['topone']}\n\n"
             f"الحالة: {TOPONE_STATUS}\n\n"
             "اللي لسه:\n"

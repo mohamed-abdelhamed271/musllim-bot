@@ -1,39 +1,47 @@
 # musllim-bot
 
-بوت تيليجرام @Musllim_bot — منيو بـ4 أقسام:
+بوت تيليجرام **@Musllim_bot** — منيو بـ5 أقسام:
 
 | القسم | الوظيفة |
 | --- | --- |
-| **ABAT** | 150 سؤال اختيار من متعدد كـQuiz polls، مع نتيجة صح/غلط، ويقدر يبدأ من الأول أو يكمّل من حيث وقف |
-| **Musllim Top One** | لينك https://musllim-download.onrender.com + سطر حالة |
+| **ABAT** | 150 سؤال اختيار من متعدد كـQuiz polls، نتيجة صح/غلط، ويقدر يبدأ من الأول أو يكمّل من حيث وقف |
+| **Download** | معلومات موقع Musllim Top One + استقبال أي لينك وإرجاع أزرار تحميل مباشرة (فيديو 720p / صوت) من API الموقع |
 | **Domino** | https://domino-game-transfer.onrender.com والأحتياطي https://musllim-domino.netlify.app |
 | **AI Chat** | https://ai-open-chat.onrender.com |
+| **Instinct** | https://t.me/instinct_telegram_bot |
 
 كل قسم فيه زر رجوع للمنيو.
 
-## الملفات
+## النشر الحالي (Netlify)
 
-- `main.py` — البوت (long polling على Telegram Bot API + سيرفر صحة صغير على `PORT`).
-- `questions.json` — الـ150 سؤال (نص السؤال، الاختيارات، رقم الإجابة الصح، الشرح).
-- `render.yaml` — إعداد النشر على Render (Web Service مجاني + Health check).
-- `.github/workflows/keepalive.yml` — بينادي على `/health` كل 10 دقايق عشان الخدمة المجانية على Render ما تنامش.
+- الموقع: https://musllim-bot.netlify.app
+- الدالة (webhook): `https://musllim-bot.netlify.app/telegram`
+- الكود: `netlify/functions/telegram.mjs` (JS/ESM، webhook بدل long polling) + `public/index.html`.
+- التقدم والنتائج محفوظة في **Netlify Blobs** (مفتاح لكل مستخدم).
+- أسئلة الـABAT بتتقري من `questions.json` على GitHub (raw) مع كاش في الذاكرة.
 
-## التوكن
+### متغيرات البيئة المطلوبة على Netlify
 
-التوكن بيتقرأ من Environment Variable اسمه `TELEGRAM_BOT_TOKEN` — مش مكتوب في أي ملف هنا، وممنوع يتكتب في الريبو أو يتقال في شات.
+| الاسم | القيمة |
+| --- | --- |
+| `TELEGRAM_BOT_TOKEN` | توكن البوت من BotFather — **مش في الريبو ولا في الشات** |
 
-## النشر على Render
+اختياري: `YTDLP_BASE` (افتراضيًا `https://musllim-ytdlp.onrender.com/`).
 
-1. Render → New → Blueprint → اختار الريبو ده (أو New → Web Service واختار الريبو).
-2. حط `TELEGRAM_BOT_TOKEN` في Environment.
-3. Deploy.
-
-## تشغيل محلي
+### خطوات ما بعد التوكن
 
 ```bash
-pip install -r requirements.txt
-export TELEGRAM_BOT_TOKEN=...
-python main.py
+curl "https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://musllim-bot.netlify.app/telegram"
 ```
 
-ملاحظة: تقدم الاختبار محفوظ في SQLite محلي (`data/musllim.db`). على الخطة المجانية في Render الملف مش دائم، فالتقدم ممكن يرجع لأول سؤال لو الخدمة اتعمل لها redeploy.
+## نسخة Python (اختيارية)
+
+`main.py` نفس المنيو والمنطق لكن بـlong polling — تنفع على استضافة بتشغّل عملية دايمة (Render/VPS). مش مستخدمة في نشر Netlify.
+
+## الملفات
+
+- `netlify/functions/telegram.mjs` — البوت (Netlify Function v2).
+- `questions.json` — الـ150 سؤال.
+- `netlify.toml`, `package.json`, `public/index.html` — إعدادات النشر.
+- `main.py`, `requirements.txt`, `render.yaml` — نسخة Python + إعداد Render (اختياري).
+- `.github/workflows/keepalive.yml` — keep-alive لخدمة Render المجانية (مش محتاجها على Netlify).

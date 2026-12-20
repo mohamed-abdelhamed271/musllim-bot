@@ -51,6 +51,7 @@ MAIN_MENU = {
          {"text": "Musllim Top One", "callback_data": "topone"}],
         [{"text": "Domino", "callback_data": "domino"},
          {"text": "AI Chat", "callback_data": "aichat"}],
+        [{"text": "Instinct", "url": "https://t.me/instinct_telegram_bot"}],
     ]
 }
 

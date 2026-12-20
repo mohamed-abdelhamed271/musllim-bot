@@ -3,7 +3,7 @@ name: keepalive
 # Keeps the free Render web service awake so the bot keeps answering.
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch: {}
 
 jobs:

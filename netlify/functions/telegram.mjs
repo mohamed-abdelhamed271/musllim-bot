@@ -15,6 +15,8 @@ const LINKS = {
   aichat: "https://ai-open-chat.onrender.com",
 };
 
+const YTDLP = process.env.YTDLP_BASE || "https://musllim-ytdlp.onrender.com/";
+
 const TOPONE_STATUS =
   "شغال على يوتيوب 1080p و TikTok و Instagram و Facebook و X و Vimeo و Dailymotion و SoundCloud.";
 
@@ -22,7 +24,7 @@ const MAIN_MENU = {
   inline_keyboard: [
     [
       { text: "ABAT", callback_data: "abat" },
-      { text: "Musllim Top One", callback_data: "topone" },
+      { text: "Download", callback_data: "topone" },
     ],
     [
       { text: "Domino", callback_data: "domino" },
@@ -40,6 +42,95 @@ const QUIZ_CONTROLS = {
 };
 
 const BACK_ROW = [{ text: "⬅️ رجوع للمنيو", callback_data: "menu" }];
+
+const TOPONE_KEYBOARD = {
+  inline_keyboard: [
+    [{ text: "⬇️ تحميل من لينك", callback_data: "topone:download" }],
+    [{ text: "افتح Musllim Top One", url: LINKS.topone }],
+    BACK_ROW,
+  ],
+};
+
+function looksLikeUrl(text) {
+  return /^https?:\/\/\S+$/i.test(String(text || "").trim());
+}
+
+function pickFormats(formats) {
+  const list = (formats || []).filter((f) => f && f.url);
+  const videos = list.filter((f) => f.vcodec && f.vcodec !== "none");
+  const audios = list.filter((f) => (!f.vcodec || f.vcodec === "none") && f.acodec && f.acodec !== "none");
+  const byHeight = (a, b) => (Number(b.height) || 0) - (Number(a.height) || 0);
+  const under = videos.filter((v) => (Number(v.height) || 0) <= 720).sort(byHeight);
+  const video = under[0] || videos.sort(byHeight)[0] || null;
+  const audio = audios[0] || null;
+  return { video, audio };
+}
+
+async function resolveLink(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const res = await fetch(`${YTDLP}resolve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ url }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || !Array.isArray(data.formats) || !data.formats.length) return null;
+    return { ...pickFormats(data.formats), title: data.title || "" };
+  } catch (err) {
+    console.error("resolve failed", err);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function startDownload(chatId, messageId) {
+  return show(
+    chatId,
+    "⬇️ ابعت اللينك اللي عايز تنزله (يوتيوب، تيك توك، إنستجرام…).\n" +
+      "هحاول أرجّعلك لينك التحميل المباشر على طول.",
+    { inline_keyboard: [BACK_ROW] },
+    messageId,
+  );
+}
+
+async function handleDownload(chatId, userId, url) {
+  await tg("sendMessage", { chat_id: chatId, text: "جاري التحضير… ⏳" });
+  const found = await resolveLink(url);
+  if (!found || (!found.video && !found.audio)) {
+    return tg("sendMessage", {
+      chat_id: chatId,
+      text:
+        "السيرفر مش راضي يجيب اللينك ده دلوقتي.\n" +
+        "جرّب تفتحه من موقع Musllim Top One:",
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: "افتح Musllim Top One", url: LINKS.topone }],
+          [{ text: "🔁 جرّب لينك تاني", callback_data: "topone:download" }],
+          BACK_ROW,
+        ],
+      },
+    });
+  }
+  const rows = [];
+  if (found.video) {
+    const label = found.video.height ? `🎬 فيديو (${found.video.height}p)` : "🎬 فيديو";
+    rows.push([{ text: label, url: found.video.url }]);
+  }
+  if (found.audio) rows.push([{ text: "🎵 صوت", url: found.audio.url }]);
+  rows.push([{ text: "🔁 لينك تاني", callback_data: "topone:download" }]);
+  rows.push(BACK_ROW);
+  const title = found.title ? `${found.title}\n` : "";
+  return tg("sendMessage", {
+    chat_id: chatId,
+    text: `${title}تحميل جاهز 👇`,
+    reply_markup: { inline_keyboard: rows },
+  });
+}
 
 function shorten(text, limit) {
   const value = String(text || "").trim();
@@ -246,6 +337,10 @@ async function handleMessage(msg) {
   const chatId = msg.chat.id;
   const userId = msg.from.id;
   const text = (msg.text || "").trim();
+
+  if (looksLikeUrl(text)) {
+    return handleDownload(chatId, userId, text);
+  }
   if (text.startsWith("/start") || text.startsWith("/menu")) return mainMenu(chatId);
   if (text.startsWith("/stop")) return stopQuiz(chatId, userId);
   if (text.startsWith("/abat")) return abatMenu(chatId, userId);
@@ -268,10 +363,11 @@ async function handleCallback(cb) {
     return show(chatId, scoreText(await getProgress(userId)), QUIZ_CONTROLS, messageId);
   }
   if (data === "abat:stop") return stopQuiz(chatId, userId);
+  if (data === "topone:download") return startDownload(chatId, messageId);
   if (data === "topone") {
     return show(
       chatId,
-      "🎮 Musllim Top One\n" +
+      "⬇️ Download — Musllim Top One\n" +
         `${LINKS.topone}\n\n` +
         `الحالة: ${TOPONE_STATUS}\n\n` +
         "اللي لسه:\n" +
@@ -280,13 +376,9 @@ async function handleCallback(cb) {
         "السيرفرات المساعدة:\n" +
         "• musllim-cobalt.onrender.com\n" +
         "• musllim-ytdlp.onrender.com\n" +
-        "• musllim-ytdlp-production.up.railway.app",
-      {
-        inline_keyboard: [
-          [{ text: "افتح Musllim Top One", url: LINKS.topone }],
-          BACK_ROW,
-        ],
-      },
+        "• musllim-ytdlp-production.up.railway.app\n\n" +
+        "عايز تنزّل حاجة؟ ابعت اللينك من زر «تحميل من لينك».",
+      TOPONE_KEYBOARD,
       messageId,
     );
   }
